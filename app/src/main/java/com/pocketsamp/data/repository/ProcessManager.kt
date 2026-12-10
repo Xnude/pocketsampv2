@@ -151,7 +151,11 @@ class ProcessManager(private val assetHelper: AssetManagerHelper) {
             // Thermal protection: Ensure sleep 5 is configured to prevent 100% CPU lock
             ensureOptimalSleepConfig(serverCfg)
 
-            val sampBin = File(serverDir, "samp03svr")
+            // samp03svr di folder eksternal tidak bisa di-chmod +x (mode 660),
+            // jadi salin ke files/ privat dan jalankan salinannya. Working dir
+            // tetap folder server eksternal supaya server.cfg/gamemode/plugin
+            // tetap dibaca dari sana.
+            val sampBin = assetHelper.stageServerBinary(serverDir)
             requireExecutable(sampBin, "samp03svr")
 
             val boxBin = assetHelper.getBoxBinary()
@@ -165,10 +169,10 @@ class ProcessManager(private val assetHelper: AssetManagerHelper) {
                     "--library-path",
                     ldLinux.parentFile.absolutePath,
                     boxBin.absolutePath,
-                    "./samp03svr"
+                    sampBin.absolutePath
                 )
             } else {
-                assetHelper.execCommand(boxBin, "./samp03svr")
+                assetHelper.execCommand(boxBin, sampBin.absolutePath)
             }
 
             emitLog("[Server] Menjalankan: ${command.joinToString(" ")}")
