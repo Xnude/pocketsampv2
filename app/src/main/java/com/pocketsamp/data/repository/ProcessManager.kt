@@ -158,12 +158,16 @@ class ProcessManager(private val assetHelper: AssetManagerHelper) {
             val sampBin = assetHelper.stageServerBinary(serverDir)
             requireExecutable(sampBin, "samp03svr")
 
-            val boxBin = assetHelper.getBoxBinary()
+            // samp03svr SELALU binary x86 32-bit, jadi harus lewat box86
+            // (emulator x86 32-bit) + loader glibc 32-bit (ld-linux-armhf),
+            // BUKAN box64. box64 hanya untuk x86_64 dan gagal baca ELF 32-bit
+            // ("Could not find a PHDR: broken executable?").
+            val boxBin = assetHelper.getBox86Binary()
             requireExecutable(boxBin, boxBin.name)
 
-            val ldLinux = assetHelper.getLdLinuxBinary()
-            val command = if (ldLinux != null && ldLinux.exists()) {
-                requireExecutable(ldLinux, "ld-linux")
+            val ldLinux = assetHelper.getLdLinuxArmhfBinary()
+            val command = if (ldLinux.exists()) {
+                requireExecutable(ldLinux, "ld-linux-armhf")
                 assetHelper.execCommand(
                     ldLinux,
                     "--library-path",
