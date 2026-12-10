@@ -180,7 +180,7 @@ class AssetManagerHelper(private val context: Context) {
     /** Mode file dalam bentuk oktal (mis. "755"), untuk keperluan log diagnosis. */
     fun fileModeOctal(file: File): String {
         return try {
-            val mode = android.system.Os.stat(file.absolutePath).mode
+            val mode = android.system.Os.stat(file.absolutePath).st_mode
             Integer.toOctalString(mode and 0b111111111)
         } catch (_: Exception) {
             "?"
