@@ -6,7 +6,6 @@ import com.pocketsamp.data.model.InstallProgress
 import java.io.File
 import java.io.FileOutputStream
 import java.io.InputStream
-import java.util.zip.GZIPInputStream
 import org.apache.commons.compress.archivers.tar.TarArchiveInputStream
 
 class AssetManagerHelper(private val context: Context) {
@@ -229,8 +228,8 @@ class AssetManagerHelper(private val context: Context) {
         try {
             onLog("Mengekstrak Box Runner translator...")
             report(1, "Mengekstrak Box Runner translator...", 0.02f)
-            assetManager.open("box_runner.tar.gz").use { input ->
-                extractTarGz(input, boxRunnerDir)
+            assetManager.open("box_runner.tar").use { input ->
+                extractTar(input, boxRunnerDir)
             }
             report(1, "Box Runner selesai.", 0.20f)
         } catch (e: Exception) {
@@ -241,8 +240,8 @@ class AssetManagerHelper(private val context: Context) {
         try {
             onLog("Mengekstrak runtime sysroot i386...")
             report(2, "Mengekstrak runtime sysroot i386...", 0.22f)
-            assetManager.open("sysroot_i386.tar.gz").use { input ->
-                extractTarGz(input, filesDir)
+            assetManager.open("sysroot_i386.tar").use { input ->
+                extractTar(input, filesDir)
             }
             report(2, "Runtime sysroot selesai.", 0.40f)
         } catch (e: Exception) {
@@ -253,8 +252,8 @@ class AssetManagerHelper(private val context: Context) {
         try {
             onLog("Mengekstrak web stack phpMyAdmin...")
             report(3, "Mengekstrak web stack phpMyAdmin...", 0.42f)
-            assetManager.open("web_stack.tar.gz").use { input ->
-                extractTarGz(input, filesDir)
+            assetManager.open("web_stack.tar").use { input ->
+                extractTar(input, filesDir)
             }
             // Arsip berisi folder web_stack/, padahal lighttpd serve dari web/.
             // Pindahkan supaya phpMyAdmin ketemu di web/www/.
@@ -273,8 +272,8 @@ class AssetManagerHelper(private val context: Context) {
             if (!mysqlDb.exists()) {
                 onLog("Mengekstrak database sistem MariaDB...")
                 report(4, "Mengekstrak database sistem MariaDB...", 0.62f)
-                assetManager.open("mariadb_data.tar.gz").use { input ->
-                    extractTarGz(input, mariadbDir)
+                assetManager.open("mariadb_data.tar").use { input ->
+                    extractTar(input, mariadbDir)
                 }
             }
             report(4, "Database sistem selesai.", 0.80f)
@@ -283,13 +282,13 @@ class AssetManagerHelper(private val context: Context) {
         }
 
         // 5. Extract Native Stack according to ABI directly into nativeDir
-        val nativeArchive = if (is64Bit) "native_arm64.tar.gz" else "native_armhf.tar.gz"
+        val nativeArchive = if (is64Bit) "native_arm64.tar" else "native_armhf.tar"
         val archSubdir = if (is64Bit) "arm64" else "armhf"
         try {
             onLog("Mengekstrak native binary ($archSubdir)...")
             report(5, "Mengekstrak native binary ($archSubdir)...", 0.82f)
             assetManager.open(nativeArchive).use { input ->
-                extractTarGz(input, nativeDir)
+                extractTar(input, nativeDir)
             }
             report(5, "Native binary selesai.", 0.95f)
         } catch (e: Exception) {
@@ -315,33 +314,34 @@ class AssetManagerHelper(private val context: Context) {
         onLog("Ekstraksi aset selesai.")
     }
 
-    fun extractTarGz(inputStream: InputStream, destDir: File) {
+    // Aset di APK tersimpan sebagai .tar polos (bukan .tar.gz): build Android
+    // (AAPT2) mendekompres file .gz di assets/ dan membuang akhiran .gz.
+    // Jadi baca langsung sebagai tar, tanpa GZIPInputStream.
+    fun extractTar(inputStream: InputStream, destDir: File) {
         destDir.mkdirs()
-        GZIPInputStream(inputStream).use { gzipIn ->
-            TarArchiveInputStream(gzipIn).use { tarIn ->
-                var entry = tarIn.nextEntry
-                while (entry != null) {
-                    val outputFile = File(destDir, entry.name)
-                    if (entry.isDirectory) {
-                        outputFile.mkdirs()
-                    } else if (entry.isSymbolicLink) {
-                        outputFile.parentFile?.mkdirs()
-                        try {
-                            if (outputFile.exists()) outputFile.delete()
-                            android.system.Os.symlink(entry.linkName, outputFile.absolutePath)
-                        } catch (_: Exception) {
-                        }
-                    } else {
-                        outputFile.parentFile?.mkdirs()
-                        FileOutputStream(outputFile).use { out ->
-                            tarIn.copyTo(out)
-                        }
-                        if ((entry.mode and 0b001000000 != 0) || outputFile.parentFile?.name == "bin") {
-                            ensureExecutable(outputFile)
-                        }
+        TarArchiveInputStream(inputStream).use { tarIn ->
+            var entry = tarIn.nextEntry
+            while (entry != null) {
+                val outputFile = File(destDir, entry.name)
+                if (entry.isDirectory) {
+                    outputFile.mkdirs()
+                } else if (entry.isSymbolicLink) {
+                    outputFile.parentFile?.mkdirs()
+                    try {
+                        if (outputFile.exists()) outputFile.delete()
+                        android.system.Os.symlink(entry.linkName, outputFile.absolutePath)
+                    } catch (_: Exception) {
                     }
-                    entry = tarIn.nextEntry
+                } else {
+                    outputFile.parentFile?.mkdirs()
+                    FileOutputStream(outputFile).use { out ->
+                        tarIn.copyTo(out)
+                    }
+                    if ((entry.mode and 0b001000000 != 0) || outputFile.parentFile?.name == "bin") {
+                        ensureExecutable(outputFile)
+                    }
                 }
+                entry = tarIn.nextEntry
             }
         }
     }
