@@ -100,6 +100,29 @@ class ProcessManager(private val assetHelper: AssetManagerHelper) {
             // Start Lighttpd
             val lighttpdBin = File(assetHelper.nativeBinDir, "lighttpd")
             requireExecutable(lighttpdBin, "lighttpd")
+
+            // Tes konfigurasi Lighttpd dulu (lighttpd -tt): kalau ada modul
+            // yang hilang (mis. mod_fastcgi) atau config salah, errornya
+            // kelihatan di sini sebelum Lighttpd dicoba dijalankan.
+            try {
+                val testPb = ProcessBuilder(
+                    assetHelper.execCommand(
+                        lighttpdBin,
+                        "-tt",
+                        "-f",
+                        assetHelper.lighttpdConfFile.absolutePath
+                    )
+                )
+                testPb.environment()["LD_LIBRARY_PATH"] = assetHelper.nativeLibDir.absolutePath
+                testPb.redirectErrorStream(true)
+                val testProc = testPb.start()
+                val testOut = testProc.inputStream.bufferedReader().readText().trim()
+                val testCode = testProc.waitFor()
+                emitLog("[Lighttpd] tes config: exit=$testCode ${if (testOut.isEmpty()) "(tidak ada output)" else testOut}")
+            } catch (e: Exception) {
+                emitLog("[Lighttpd] tes config gagal dijalankan: ${e.message}")
+            }
+
             val pbLighttpd = ProcessBuilder(
                 assetHelper.execCommand(
                     lighttpdBin,
@@ -119,6 +142,12 @@ class ProcessManager(private val assetHelper: AssetManagerHelper) {
                         emitLog("[Lighttpd] $line")
                     }
                 }
+                val code = try {
+                    lProc.waitFor()
+                } catch (_: Exception) {
+                    -1
+                }
+                emitLog("[Lighttpd] proses berhenti, exit=$code")
             }
 
             emitLog("[Database] MySQL (3306) & phpMyAdmin (8080) aktif.")
