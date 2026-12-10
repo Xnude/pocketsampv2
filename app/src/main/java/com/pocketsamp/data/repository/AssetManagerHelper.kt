@@ -4,6 +4,7 @@ import android.content.Context
 import android.os.Build
 import com.pocketsamp.data.model.InstallProgress
 import java.io.File
+import java.io.FileInputStream
 import java.io.FileOutputStream
 import java.io.InputStream
 import org.apache.commons.compress.archivers.tar.TarArchiveInputStream
@@ -183,6 +184,38 @@ class AssetManagerHelper(private val context: Context) {
             Integer.toOctalString(mode and 0b111111111)
         } catch (_: Exception) {
             "?"
+        }
+    }
+
+    /** Perintah untuk menjalankan binary ARM hasil ekstraksi.
+     *  Eksekusi langsung file di files/ sering ditolak Android (error=13,
+     *  Permission denied) walau mode sudah 755 dan canExecute() true.
+     *  Solusinya: jalankan lewat dynamic linker sistem (/system/bin/linker64
+     *  untuk 64-bit, /system/bin/linker untuk 32-bit). Kernel hanya
+     *  mengeksekusi linker (binary sistem, diizinkan), lalu linker yang
+     *  memuat binary kita sebagai file biasa. Linker dipilih dari kelas ELF.
+     *  Kalau linker tidak ada / file bukan ELF, fallback ke eksekusi langsung. */
+    fun execCommand(bin: File, vararg args: String): List<String> {
+        val linker = linkerFor(bin)
+        return if (linker != null) {
+            listOf(linker, bin.absolutePath) + args.toList()
+        } else {
+            listOf(bin.absolutePath) + args.toList()
+        }
+    }
+
+    private fun linkerFor(bin: File): String? {
+        return try {
+            val header = ByteArray(5)
+            FileInputStream(bin).use { it.read(header) }
+            if (header[0] == 0x7f.toByte() && header[1] == 'E'.code.toByte()
+                && header[2] == 'L'.code.toByte() && header[3] == 'F'.code.toByte()
+            ) {
+                val linker = if (header[4] == 2.toByte()) "/system/bin/linker64" else "/system/bin/linker"
+                if (File(linker).canExecute()) linker else null
+            } else null
+        } catch (_: Exception) {
+            null
         }
     }
 
