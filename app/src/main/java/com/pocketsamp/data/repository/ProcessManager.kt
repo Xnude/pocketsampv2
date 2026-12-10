@@ -122,6 +122,12 @@ class ProcessManager(private val assetHelper: AssetManagerHelper) {
             }
 
             emitLog("[Database] MySQL (3306) & phpMyAdmin (8080) aktif.")
+
+            // Diagnosa phpMyAdmin: cek apakah Lighttpd benar-benar listen di 8080.
+            scope.launch {
+                kotlinx.coroutines.delay(1500)
+                Diagnostics.probeHttp(8080, "/phpmyadmin/", ::emitLog)
+            }
         }
     }
 
@@ -151,6 +157,12 @@ class ProcessManager(private val assetHelper: AssetManagerHelper) {
             // Thermal protection: Ensure sleep 5 is configured to prevent 100% CPU lock
             ensureOptimalSleepConfig(serverCfg)
 
+            // Diagnosa lengkap sebelum start: info device, header ELF semua
+            // binary penting + plugin, mount noexec, tes box86 terisolasi,
+            // dan uji samp03svr. Hasilnya muncul di log dengan awalan
+            // [Device], [ELF], [Mount], [Probe:...], [Web].
+            Diagnostics.runAll(assetHelper.appContext, serverDir, ::emitLog)
+
             // samp03svr di folder eksternal tidak bisa di-chmod +x (mode 660),
             // jadi salin ke files/ privat dan jalankan salinannya. Working dir
             // tetap folder server eksternal supaya server.cfg/gamemode/plugin
@@ -159,24 +171,28 @@ class ProcessManager(private val assetHelper: AssetManagerHelper) {
             requireExecutable(sampBin, "samp03svr")
 
             // samp03svr SELALU binary x86 32-bit, jadi harus lewat box86
-            // (emulator x86 32-bit) + loader glibc 32-bit (ld-linux-armhf),
-            // BUKAN box64. box64 hanya untuk x86_64 dan gagal baca ELF 32-bit
-            // ("Could not find a PHDR: broken executable?").
+            // (emulator x86 32-bit) + loader glibc 32-bit (ld-linux-armhf).
+            // PENTING (v1.0.5): jalankan ld-linux-armhf LANGSUNG, JANGAN lewat
+            // /system/bin/linker. Linker Android (bionic) hanya bisa menjalankan
+            // binary bionic; ld-linux glibc tidak punya PT_PHDR yang dikenali
+            // linker sehingga mati dengan "Could not find a PHDR" sebelum box86
+            // sempat jalan. Exec langsung bisa karena targetSdk 28 (Android 10+
+            // melarang exec file di files/ hanya untuk targetSdk >= 29).
             val boxBin = assetHelper.getBox86Binary()
             requireExecutable(boxBin, boxBin.name)
 
             val ldLinux = assetHelper.getLdLinuxArmhfBinary()
             val command = if (ldLinux.exists()) {
                 requireExecutable(ldLinux, "ld-linux-armhf")
-                assetHelper.execCommand(
-                    ldLinux,
+                listOf(
+                    ldLinux.absolutePath,
                     "--library-path",
                     ldLinux.parentFile.absolutePath,
                     boxBin.absolutePath,
                     sampBin.absolutePath
                 )
             } else {
-                assetHelper.execCommand(boxBin, sampBin.absolutePath)
+                listOf(boxBin.absolutePath, sampBin.absolutePath)
             }
 
             emitLog("[Server] Menjalankan: ${command.joinToString(" ")}")
@@ -187,7 +203,7 @@ class ProcessManager(private val assetHelper: AssetManagerHelper) {
             env["BOX86_PATH"] = "${assetHelper.sysrootDir.absolutePath}:."
             env["BOX86_DYNAREC"] = "1"
             env["BOX86_NOBANNER"] = "1"
-            env["BOX86_LOG"] = "0"
+            env["BOX86_LOG"] = "1"
             env["LD_LIBRARY_PATH"] = assetHelper.nativeLibDir.absolutePath
 
             pb.redirectErrorStream(true)
@@ -201,7 +217,15 @@ class ProcessManager(private val assetHelper: AssetManagerHelper) {
                         emitLog(line)
                     }
                 }
-                emitLog("[Server] Proses server telah berhenti.")
+                // Pengawas proses: laporkan exit code asli supaya status UI
+                // sinkron dengan proses yang benar-benar mati.
+                val code = try {
+                    proc.waitFor()
+                } catch (_: Exception) {
+                    -1
+                }
+                val sig = if (code > 128) " (sinyal ${code - 128})" else ""
+                emitLog("[Server] Proses server telah berhenti, exit=$code$sig")
             }
         }
     }
