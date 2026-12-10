@@ -180,9 +180,21 @@ object Diagnostics {
                 .take(3).forEach { log("[Mount] $it") }
         } catch (e: Exception) { log("[Mount] tidak bisa baca: ${e.message}") }
 
-        // 3. Tes eksekusi box86 secara terisolasi
-        val viaLinker = listOf("/system/bin/linker", ld32.path, "--library-path", lib32.path, box86.path, "--version")
-        val direct = listOf(ld32.path, "--library-path", lib32.path, box86.path, "--version")
+        // 3. Tes eksekusi box86 secara terisolasi.
+        //    BIONIC (v1.0.8+): box86 jalan lewat /system/bin/linker.
+        //    GLIBC (lama): box86 jalan lewat ld-linux-armhf langsung.
+        val bionic = interpOf(box86) == "/system/bin/linker"
+        log("[Probe] box86: ${if (bionic) "bionic (NDK)" else "glibc (lama)"}")
+        val viaLinker = if (bionic) {
+            listOf("/system/bin/linker", box86.path, "--version")
+        } else {
+            listOf("/system/bin/linker", ld32.path, "--library-path", lib32.path, box86.path, "--version")
+        }
+        val direct = if (bionic) {
+            listOf(box86.path, "--version")
+        } else {
+            listOf(ld32.path, "--library-path", lib32.path, box86.path, "--version")
+        }
         probe("box86-via-linker", viaLinker, log = log)   // cara v1.0.4
         probe("box86-direct", direct, log = log)          // butuh targetSdk 28
 
@@ -194,10 +206,56 @@ object Diagnostics {
             "BOX86_PATH" to "${sysroot}:.",
             "BOX86_LOG" to "1"
         )
+        val sampCmd = if (bionic) {
+            listOf("/system/bin/linker", box86.path, File(serverDir, "samp03svr").path)
+        } else {
+            listOf(ld32.path, "--library-path", lib32.path, box86.path, File(serverDir, "samp03svr").path)
+        }
         probe(
             "samp-direct",
-            listOf(ld32.path, "--library-path", lib32.path, box86.path, File(serverDir, "samp03svr").path),
+            sampCmd,
             env = env, dir = serverDir, timeoutSec = 6, log = log
         )
+    }
+
+    /** Baca interpreter ELF (PT_INTERP), mis. "/system/bin/linker" (bionic). */
+    private fun interpOf(file: File): String? {
+        if (!file.exists() || file.length() < 52) return null
+        return try {
+            java.io.RandomAccessFile(file, "r").use { raf ->
+                val h = ByteArray(64)
+                raf.readFully(h, 0, 52)
+                if (h[0] != 0x7F.toByte() || h[1] != 'E'.code.toByte() ||
+                    h[2] != 'L'.code.toByte() || h[3] != 'F'.code.toByte()
+                ) return null
+                val is64 = h[4].toInt() == 2
+                if (is64) raf.readFully(h, 52, 12)
+                val order = if (h[5].toInt() == 1) java.nio.ByteOrder.LITTLE_ENDIAN
+                    else java.nio.ByteOrder.BIG_ENDIAN
+                val bb = java.nio.ByteBuffer.wrap(h).order(order)
+                val phoff = if (is64) bb.getLong(32)
+                    else bb.getInt(28).toLong() and 0xffffffffL
+                val phentsize = bb.getShort(if (is64) 54 else 42).toInt() and 0xffff
+                val phnum = bb.getShort(if (is64) 56 else 44).toInt() and 0xffff
+                val ph = ByteArray(phentsize)
+                for (i in 0 until phnum) {
+                    raf.seek(phoff + i.toLong() * phentsize)
+                    raf.readFully(ph)
+                    val pb = java.nio.ByteBuffer.wrap(ph).order(order)
+                    if (pb.getInt(0) == 3) { // PT_INTERP
+                        val off = if (is64) pb.getLong(8) else pb.getInt(4).toLong() and 0xffffffffL
+                        val size = if (is64) pb.getLong(32).toInt() else pb.getInt(16)
+                        if (size <= 0 || size > 256) return null
+                        val buf = ByteArray(size)
+                        raf.seek(off)
+                        raf.readFully(buf)
+                        return String(buf, Charsets.UTF_8).trimEnd('\u0000')
+                    }
+                }
+                null
+            }
+        } catch (_: Exception) {
+            null
+        }
     }
 }
