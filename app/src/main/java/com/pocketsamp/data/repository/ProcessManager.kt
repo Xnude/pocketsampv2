@@ -243,7 +243,14 @@ class ProcessManager(private val assetHelper: AssetManagerHelper) {
             val env = pb.environment()
             env["BOX86_LD_LIBRARY_PATH"] = "${assetHelper.sysrootDir.absolutePath}:./plugins:."
             env["BOX86_PATH"] = "${assetHelper.sysrootDir.absolutePath}:."
-            env["BOX86_DYNAREC"] = "1"
+            env["BOX86_DYNAREC"] = "0"
+            // v1.0.9: dynarec DIMATIKAN sementara (mode interpreter). Box86
+            // bionic 0.3.9 crash SIGSEGV di dynarec (FillBlock 0x230e0, Double
+            // SIGSEGV) saat menjalankan samp03svr — kemungkinan bug dynarec
+            // atau relokasi IRELATIVE yang tidak ditangani. Interpreter jauh
+            // lebih lambat, tapi ini tes penentu: kalau server jalan dengan
+            // interpreter, masalahnya di dynarec; kalau tetap crash di tempat
+            // yang sama, masalahnya di relokasi/loader.
             env["BOX86_NOBANNER"] = "1"
             env["BOX86_LOG"] = "1"
             env["LD_LIBRARY_PATH"] = assetHelper.nativeLibDir.absolutePath
