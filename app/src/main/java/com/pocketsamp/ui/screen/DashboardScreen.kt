@@ -33,6 +33,10 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -68,10 +72,18 @@ fun DashboardScreen(
 ) {
     val context = LocalContext.current
     val listState = rememberLazyListState()
+    val fullscreenListState = rememberLazyListState()
+    var logExpanded by remember { mutableStateOf(false) }
 
     LaunchedEffect(uiState.logs.size) {
         if (uiState.logs.isNotEmpty()) {
             listState.animateScrollToItem(uiState.logs.size - 1)
+        }
+    }
+
+    LaunchedEffect(uiState.logs.size, logExpanded) {
+        if (logExpanded && uiState.logs.isNotEmpty()) {
+            fullscreenListState.animateScrollToItem(uiState.logs.size - 1)
         }
     }
 
@@ -92,6 +104,67 @@ fun DashboardScreen(
         },
         containerColor = DarkBackground
     ) { innerPadding ->
+        if (logExpanded) {
+            // Log fullscreen: enak dibaca & di-screenshot, tap Perkecil untuk kembali.
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(innerPadding)
+                    .padding(16.dp)
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(
+                        text = stringResource(R.string.card_log_title),
+                        fontWeight = FontWeight.SemiBold,
+                        fontSize = 16.sp,
+                        color = PrimaryBlue
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedButton(onClick = onClearLogs) {
+                            Text(text = stringResource(R.string.btn_clear_log), fontSize = 12.sp)
+                        }
+                        OutlinedButton(onClick = { logExpanded = false }) {
+                            Text(text = stringResource(R.string.btn_collapse_log), fontSize = 12.sp)
+                        }
+                    }
+                }
+                Spacer(modifier = Modifier.height(10.dp))
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1f)
+                        .background(TerminalBackground, RoundedCornerShape(8.dp))
+                        .padding(10.dp)
+                ) {
+                    if (uiState.logs.isEmpty()) {
+                        Text(
+                            text = stringResource(R.string.log_empty),
+                            color = TextSecondary,
+                            fontSize = 12.sp,
+                            fontFamily = FontFamily.Monospace
+                        )
+                    } else {
+                        LazyColumn(
+                            state = fullscreenListState,
+                            modifier = Modifier.fillMaxSize()
+                        ) {
+                            items(uiState.logs) { log ->
+                                Text(
+                                    text = log,
+                                    color = TerminalGreen,
+                                    fontSize = 12.sp,
+                                    fontFamily = FontFamily.Monospace
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        } else {
         LazyColumn(
             modifier = Modifier
                 .fillMaxSize()
@@ -393,8 +466,13 @@ fun DashboardScreen(
                                 fontSize = 16.sp,
                                 color = PrimaryBlue
                             )
-                            OutlinedButton(onClick = onClearLogs) {
-                                Text(text = stringResource(R.string.btn_clear_log), fontSize = 12.sp)
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                OutlinedButton(onClick = { logExpanded = true }) {
+                                    Text(text = stringResource(R.string.btn_expand_log), fontSize = 12.sp)
+                                }
+                                OutlinedButton(onClick = onClearLogs) {
+                                    Text(text = stringResource(R.string.btn_clear_log), fontSize = 12.sp)
+                                }
                             }
                         }
                         Spacer(modifier = Modifier.height(10.dp))
@@ -431,6 +509,7 @@ fun DashboardScreen(
                     }
                 }
             }
+        }
         }
     }
 }
