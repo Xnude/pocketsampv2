@@ -219,6 +219,25 @@ class AssetManagerHelper(private val context: Context) {
         }
     }
 
+    /** Salin binary server (samp03svr) dari folder server eksternal ke
+     *  penyimpanan privat aplikasi, supaya bisa diberi izin eksekusi.
+     *  File di penyimpanan bersama (/storage/emulated/0) tidak bisa di-chmod
+     *  +x (mode mentok 660), jadi binary harus dijalankan dari files/ privat.
+     *  Working directory server tetap folder eksternal, jadi server.cfg,
+     *  gamemode, dan plugin tetap dibaca dari sana. Disalin ulang hanya kalau
+     *  ukurannya berubah (file server diganti). */
+    fun stageServerBinary(serverDir: File): File {
+        val src = File(serverDir, "samp03svr")
+        val dstDir = File(filesDir, "server_bin")
+        dstDir.mkdirs()
+        val dst = File(dstDir, "samp03svr")
+        if (!dst.exists() || dst.length() != src.length()) {
+            src.copyTo(dst, overwrite = true)
+        }
+        ensureExecutable(dst)
+        return dst
+    }
+
     fun makeExecutables() {
         nativeBinDir.listFiles()?.forEach { ensureExecutable(it) }
         boxRunnerDir.listFiles()?.forEach { ensureExecutable(it) }
