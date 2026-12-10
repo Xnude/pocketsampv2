@@ -54,6 +54,14 @@ class AssetManagerHelper(private val context: Context) {
         return if (f.exists()) f else null
     }
 
+    /** Binary box86 (emulator x86 32-bit) untuk menjalankan samp03svr yang
+     *  SELALU 32-bit. box64 hanya untuk x86_64 dan gagal membaca ELF 32-bit
+     *  ("Could not find a PHDR: broken executable?"). */
+    fun getBox86Binary(): File = File(boxRunnerDir, "box86")
+
+    /** Loader glibc 32-bit (ARM hf) untuk box86. */
+    fun getLdLinuxArmhfBinary(): File = File(boxRunnerDir, "glibc_armhf/ld-linux-armhf.so.3")
+
     fun ensureDirectories() {
         nativeBinDir.mkdirs()
         nativeLibDir.mkdirs()
