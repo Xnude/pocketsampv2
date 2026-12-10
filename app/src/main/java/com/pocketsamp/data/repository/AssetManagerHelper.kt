@@ -11,6 +11,8 @@ import org.apache.commons.compress.archivers.tar.TarArchiveInputStream
 
 class AssetManagerHelper(private val context: Context) {
 
+    val appContext: Context get() = context
+
     val filesDir: File = context.filesDir
 
     val nativeDir = File(filesDir, "native")
