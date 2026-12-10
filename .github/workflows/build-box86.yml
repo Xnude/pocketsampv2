@@ -1,0 +1,120 @@
+# ============================================================================
+# Build Box86 (Android / bionic) — GitHub Actions workflow
+# ============================================================================
+# Place this file at: .github/workflows/build-box86.yml
+# in the Xnude/pocketsampv2 repository, then run it manually from the
+# Actions tab ("Run workflow").
+#
+# What it does:
+#   1. Clones ptitSeb/box86 (ref selectable, default: master).
+#   2. Downloads Android NDK r25b (same version upstream box86 CI uses).
+#   3. Builds box86 for armeabi-v7a (ARM 32-bit) against bionic libc with:
+#        cmake -DANDROID=1 -DARM_DYNAREC=ON -DBAD_SIGNAL=1
+#      using the NDK clang armv7a-linux-androideabi<API> (API 29 default =
+#      Android 10, the target phone; upstream CI uses API 31).
+#   4. Verifies the output is a 32-bit ARM bionic binary whose interpreter
+#      is /system/bin/linker and which does NOT reference glibc.
+#   5. Uploads the binary as artifact "box86-android-bionic" (14 days).
+#
+# NOTE: this file CANNOT be pushed with the Muse GitHub App (it has no
+# workflow permission — pushing a .yml under .github/workflows returns
+# 403). Add it to the repo via the GitHub web UI (Add file > Create new
+# file) or from a local git clone, then trigger it from Actions.
+#
+# The resulting box86 binary replaces box_runner/box86 in PocketSAMP's
+# box_runner.tar. It is run via /system/bin/linker (like mariadbd),
+# NOT via the glibc ld-linux loader. The x86 guest libraries still come
+# from the existing sysroot_i386 (glibc) — box86 loads those itself with
+# its own ELF loader; only box86-the-host-binary needs to be bionic.
+# ============================================================================
+
+name: Build Box86 (Android bionic)
+
+on:
+  workflow_dispatch:
+    inputs:
+      box86_ref:
+        description: "Box86 git ref (branch, tag or commit) to build"
+        required: false
+        default: "master"
+        type: string
+      android_api:
+        description: "Android API level for the NDK clang (29 = Android 10, target phone; upstream CI uses 31)"
+        required: false
+        default: "29"
+        type: string
+
+jobs:
+  build-box86-android:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      NDK_VERSION: r25b
+      BOX86_REF: ${{ inputs.box86_ref || 'master' }}
+      ANDROID_API: ${{ inputs.android_api || '29' }}
+    steps:
+      - name: Install build tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y git cmake make python3 file binutils
+
+      - name: Download Android NDK
+        run: |
+          curl -fL -o android-ndk-${NDK_VERSION}-linux.zip \
+            "https://dl.google.com/android/repository/android-ndk-${NDK_VERSION}-linux.zip"
+          unzip -q android-ndk-${NDK_VERSION}-linux.zip
+          ls android-ndk-${NDK_VERSION}/toolchains/llvm/prebuilt/linux-x86_64/bin/ \
+            | grep "armv7a-linux-androideabi${ANDROID_API}-clang"
+
+      - name: Clone Box86
+        run: |
+          git clone --depth 1 --branch "${BOX86_REF}" \
+            https://github.com/ptitSeb/box86 box86 \
+            || git clone --depth 1 https://github.com/ptitSeb/box86 box86
+          cd box86 && git rev-parse HEAD && git log --oneline -1
+
+      - name: Build Box86 (Android / bionic, armeabi-v7a)
+        run: |
+          CLANG="$PWD/android-ndk-${NDK_VERSION}/toolchains/llvm/prebuilt/linux-x86_64/bin/armv7a-linux-androideabi${ANDROID_API}-clang"
+          echo "Compiler: $CLANG"
+          "$CLANG" --version | head -1
+          mkdir -p box86/build
+          cd box86/build
+          cmake .. \
+            -DCMAKE_C_COMPILER="$CLANG" \
+            -DANDROID=1 \
+            -DARM_DYNAREC=ON \
+            -DBAD_SIGNAL=1 \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DHAVE_TRACE=0 \
+            -DCMAKE_VERBOSE_MAKEFILE:BOOL=ON
+          make -j"$(nproc)"
+
+      - name: Verify the binary is bionic (not glibc)
+        run: |
+          cd box86/build
+          echo "--- file ---"
+          file box86
+          echo "--- interpreter (must be /system/bin/linker) ---"
+          readelf -l box86 | grep -i interp
+          echo "--- NEEDED (must be libc.so/libm.so/libdl.so, NOT libc.so.6) ---"
+          readelf -d box86 | grep NEEDED
+          echo "--- ELF header ---"
+          readelf -h box86 | grep -E "Class:|Machine:"
+          echo "--- fail if glibc is referenced ---"
+          if readelf -d box86 | grep -qi "libc.so.6\|ld-linux"; then
+            echo "ERROR: binary still references glibc!"
+            exit 1
+          fi
+          if ! readelf -l box86 | grep -qi "system/bin/linker"; then
+            echo "ERROR: interpreter is not /system/bin/linker!"
+            exit 1
+          fi
+          ls -la box86
+
+      - name: Upload box86 (Android bionic) artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: box86-android-bionic
+          path: box86/build/box86
+          retention-days: 14
