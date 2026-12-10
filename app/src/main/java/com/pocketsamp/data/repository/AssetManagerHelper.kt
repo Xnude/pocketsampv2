@@ -187,6 +187,62 @@ class AssetManagerHelper(private val context: Context) {
         return file.canExecute()
     }
 
+    /**
+     * Hapus permintaan executable stack (GNU_STACK RWE -> RW) pada binary
+     * box86/box64. glibc ld-linux menolak memuat binary yang minta executable
+     * stack ("cannot enable executable stack as shared object requires:
+     * Permission denied", exit 127) karena Android/SELinux melarang stack
+     * dieksekusi. Ini setara `execstack -c`. Box86 menjalankan kode hasil
+     * kompilasi dari memori mmap PROT_EXEC, bukan dari stack, jadi aman.
+     * @return true kalau ada header GNU_STACK yang berhasil diubah (atau
+     *  sudah RW), false kalau file bukan ELF / tidak ada GNU_STACK / gagal.
+     */
+    fun clearExecStack(file: File): Boolean {
+        if (!file.exists() || file.length() < 52) return false
+        return try {
+            java.io.RandomAccessFile(file, "rw").use { raf ->
+                val h = ByteArray(64)
+                raf.readFully(h, 0, 52)
+                if (h[0] != 0x7F.toByte() || h[1] != 'E'.code.toByte() ||
+                    h[2] != 'L'.code.toByte() || h[3] != 'F'.code.toByte()
+                ) return false
+                val is64 = h[4].toInt() == 2
+                if (is64) raf.readFully(h, 52, 12)
+                val order = if (h[5].toInt() == 1) java.nio.ByteOrder.LITTLE_ENDIAN
+                    else java.nio.ByteOrder.BIG_ENDIAN
+                val bb = java.nio.ByteBuffer.wrap(h).order(order)
+                val phoff = if (is64) bb.getLong(32)
+                    else bb.getInt(28).toLong() and 0xffffffffL
+                val phentsize = bb.getShort(if (is64) 54 else 42).toInt() and 0xffff
+                val phnum = bb.getShort(if (is64) 56 else 44).toInt() and 0xffff
+                val ph = ByteArray(phentsize)
+                for (i in 0 until phnum) {
+                    raf.seek(phoff + i.toLong() * phentsize)
+                    raf.readFully(ph)
+                    val pb = java.nio.ByteBuffer.wrap(ph).order(order)
+                    if (pb.getInt(0) == 0x6474e551) { // PT_GNU_STACK
+                        // 32-bit: p_flags di offset 24; 64-bit: p_flags di offset 4.
+                        val flagsOff = phoff + i.toLong() * phentsize + if (is64) 4 else 24
+                        raf.seek(flagsOff)
+                        val flagsBytes = ByteArray(4)
+                        raf.readFully(flagsBytes)
+                        val flags = java.nio.ByteBuffer.wrap(flagsBytes).order(order).int
+                        if (flags and 1 == 0) return true // sudah tidak executable
+                        val newFlags = flags and 1.inv()
+                        val out = java.nio.ByteBuffer.allocate(4).order(order)
+                            .putInt(newFlags).array()
+                        raf.seek(flagsOff)
+                        raf.write(out)
+                        return true
+                    }
+                }
+                false
+            }
+        } catch (_: Exception) {
+            false
+        }
+    }
+
     /** Mode file dalam bentuk oktal (mis. "755"), untuk keperluan log diagnosis. */
     fun fileModeOctal(file: File): String {
         return try {
@@ -252,6 +308,19 @@ class AssetManagerHelper(private val context: Context) {
         nativeBinDir.listFiles()?.forEach { ensureExecutable(it) }
         boxRunnerDir.listFiles()?.forEach { ensureExecutable(it) }
         getLdLinuxBinary()?.let { ensureExecutable(it) }
+        // Box86/Box64 minta executable stack (GNU_STACK RWE) dan ld-linux
+        // menolak memuatnya di Android ("cannot enable executable stack",
+        // exit 127). Hapus flag X dari GNU_STACK (setara `execstack -c`).
+        val box86 = File(boxRunnerDir, "box86")
+        if (box86.exists()) {
+            ensureExecutable(box86)
+            clearExecStack(box86)
+        }
+        val box64 = File(boxRunnerDir, "box64")
+        if (box64.exists()) {
+            ensureExecutable(box64)
+            clearExecStack(box64)
+        }
     }
 
     /**
