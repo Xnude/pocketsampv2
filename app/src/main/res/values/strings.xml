@@ -27,6 +27,8 @@
 
     <string name="card_log_title">Log Server Realtime</string>
     <string name="btn_clear_log">Bersihkan Log</string>
+    <string name="btn_expand_log">Perbesar</string>
+    <string name="btn_collapse_log">Perkecil</string>
     <string name="log_empty">Belum ada output log server.</string>
 
     <string name="notification_channel_name">PocketSAMP Service</string>
