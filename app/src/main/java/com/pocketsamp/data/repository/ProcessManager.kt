@@ -200,28 +200,41 @@ class ProcessManager(private val assetHelper: AssetManagerHelper) {
             requireExecutable(sampBin, "samp03svr")
 
             // samp03svr SELALU binary x86 32-bit, jadi harus lewat box86
-            // (emulator x86 32-bit) + loader glibc 32-bit (ld-linux-armhf).
-            // PENTING (v1.0.5): jalankan ld-linux-armhf LANGSUNG, JANGAN lewat
-            // /system/bin/linker. Linker Android (bionic) hanya bisa menjalankan
-            // binary bionic; ld-linux glibc tidak punya PT_PHDR yang dikenali
-            // linker sehingga mati dengan "Could not find a PHDR" sebelum box86
-            // sempat jalan. Exec langsung bisa karena targetSdk 28 (Android 10+
-            // melarang exec file di files/ hanya untuk targetSdk >= 29).
+            // (emulator x86 32-bit).
+            //
+            // Dua varian box86, dipilih dari interpreter ELF-nya:
+            //  * BIONIC (v1.0.8+, INTERP /system/bin/linker): binary Android
+            //    native hasil build NDK. Jalankan lewat /system/bin/linker
+            //    (execCommand) seperti mariadbd — inilah yang lolos seccomp
+            //    Android. ld-linux TIDAK dipakai.
+            //  * GLIBC (lama, INTERP /lib/ld-linux-*): jalankan ld-linux-armhf
+            //    LANGSUNG, JANGAN lewat /system/bin/linker. Linker Android
+            //    (bionic) hanya bisa menjalankan binary bionic; ld-linux
+            //    glibc tidak punya PT_PHDR yang dikenali linker sehingga mati
+            //    dengan "Could not find a PHDR" sebelum box86 sempat jalan.
+            //    Exec langsung bisa karena targetSdk 28 (Android 10+ melarang
+            //    exec file di files/ hanya untuk targetSdk >= 29).
             val boxBin = assetHelper.getBox86Binary()
             requireExecutable(boxBin, boxBin.name)
 
-            val ldLinux = assetHelper.getLdLinuxArmhfBinary()
-            val command = if (ldLinux.exists()) {
-                requireExecutable(ldLinux, "ld-linux-armhf")
-                listOf(
-                    ldLinux.absolutePath,
-                    "--library-path",
-                    ldLinux.parentFile.absolutePath,
-                    boxBin.absolutePath,
-                    sampBin.absolutePath
-                )
+            val isBionic = assetHelper.isBionicBinary(boxBin)
+            emitLog("[Server] box86: ${if (isBionic) "bionic (NDK)" else "glibc (lama)"}")
+            val command = if (isBionic) {
+                assetHelper.execCommand(boxBin, sampBin.absolutePath)
             } else {
-                listOf(boxBin.absolutePath, sampBin.absolutePath)
+                val ldLinux = assetHelper.getLdLinuxArmhfBinary()
+                if (ldLinux.exists()) {
+                    requireExecutable(ldLinux, "ld-linux-armhf")
+                    listOf(
+                        ldLinux.absolutePath,
+                        "--library-path",
+                        ldLinux.parentFile.absolutePath,
+                        boxBin.absolutePath,
+                        sampBin.absolutePath
+                    )
+                } else {
+                    listOf(boxBin.absolutePath, sampBin.absolutePath)
+                }
             }
 
             emitLog("[Server] Menjalankan: ${command.joinToString(" ")}")
