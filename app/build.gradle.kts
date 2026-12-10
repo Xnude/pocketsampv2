@@ -12,8 +12,8 @@ android {
         applicationId = "com.pocketsamp"
         minSdk = 26
         targetSdk = 28
-        versionCode = 9
-        versionName = "1.0.8"
+        versionCode = 10
+        versionName = "1.0.9"
 
         ndk {
             abiFilters.addAll(listOf("arm64-v8a", "armeabi-v7a"))
