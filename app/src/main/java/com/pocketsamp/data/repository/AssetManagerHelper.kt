@@ -188,6 +188,59 @@ class AssetManagerHelper(private val context: Context) {
     }
 
     /**
+     * Baca interpreter ELF (PT_INTERP), mis. "/system/bin/linker" (bionic)
+     * atau "/lib/ld-linux-armhf.so.3" (glibc). Null kalau bukan ELF / tidak
+     * ada INTERP (static binary).
+     */
+    fun getElfInterp(file: File): String? {
+        if (!file.exists() || file.length() < 52) return null
+        return try {
+            java.io.RandomAccessFile(file, "r").use { raf ->
+                val h = ByteArray(64)
+                raf.readFully(h, 0, 52)
+                if (h[0] != 0x7F.toByte() || h[1] != 'E'.code.toByte() ||
+                    h[2] != 'L'.code.toByte() || h[3] != 'F'.code.toByte()
+                ) return null
+                val is64 = h[4].toInt() == 2
+                if (is64) raf.readFully(h, 52, 12)
+                val order = if (h[5].toInt() == 1) java.nio.ByteOrder.LITTLE_ENDIAN
+                    else java.nio.ByteOrder.BIG_ENDIAN
+                val bb = java.nio.ByteBuffer.wrap(h).order(order)
+                val phoff = if (is64) bb.getLong(32)
+                    else bb.getInt(28).toLong() and 0xffffffffL
+                val phentsize = bb.getShort(if (is64) 54 else 42).toInt() and 0xffff
+                val phnum = bb.getShort(if (is64) 56 else 44).toInt() and 0xffff
+                val ph = ByteArray(phentsize)
+                for (i in 0 until phnum) {
+                    raf.seek(phoff + i.toLong() * phentsize)
+                    raf.readFully(ph)
+                    val pb = java.nio.ByteBuffer.wrap(ph).order(order)
+                    if (pb.getInt(0) == 3) { // PT_INTERP
+                        // 32-bit: p_offset di 4, p_filesz di 16.
+                        // 64-bit: p_offset di 8, p_filesz di 32.
+                        val off = if (is64) pb.getLong(8) else pb.getInt(4).toLong() and 0xffffffffL
+                        val size = if (is64) pb.getLong(32).toInt() else pb.getInt(16)
+                        if (size <= 0 || size > 256) return null
+                        val buf = ByteArray(size)
+                        raf.seek(off)
+                        raf.readFully(buf)
+                        return String(buf, Charsets.UTF_8).trimEnd('\u0000')
+                    }
+                }
+                null
+            }
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    /** True kalau binary ini bionic (interpreter /system/bin/linker[64]). */
+    fun isBionicBinary(file: File): Boolean {
+        val interp = getElfInterp(file) ?: return false
+        return interp == "/system/bin/linker" || interp == "/system/bin/linker64"
+    }
+
+    /**
      * Hapus permintaan executable stack (GNU_STACK RWE -> RW) pada binary
      * box86/box64. glibc ld-linux menolak memuat binary yang minta executable
      * stack ("cannot enable executable stack as shared object requires:
