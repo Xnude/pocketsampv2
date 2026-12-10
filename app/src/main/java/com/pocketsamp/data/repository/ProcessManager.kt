@@ -78,8 +78,10 @@ class ProcessManager(private val assetHelper: AssetManagerHelper) {
             requireExecutable(mariadbdBin, "mariadbd")
 
             val pbMaria = ProcessBuilder(
-                mariadbdBin.absolutePath,
-                "--defaults-file=${assetHelper.myCnfFile.absolutePath}"
+                assetHelper.execCommand(
+                    mariadbdBin,
+                    "--defaults-file=${assetHelper.myCnfFile.absolutePath}"
+                )
             )
             pbMaria.environment()["LD_LIBRARY_PATH"] = assetHelper.nativeLibDir.absolutePath
             pbMaria.environment()["TMPDIR"] = assetHelper.mariadbTmpDir.absolutePath
@@ -99,10 +101,12 @@ class ProcessManager(private val assetHelper: AssetManagerHelper) {
             val lighttpdBin = File(assetHelper.nativeBinDir, "lighttpd")
             requireExecutable(lighttpdBin, "lighttpd")
             val pbLighttpd = ProcessBuilder(
-                lighttpdBin.absolutePath,
-                "-D",
-                "-f",
-                assetHelper.lighttpdConfFile.absolutePath
+                assetHelper.execCommand(
+                    lighttpdBin,
+                    "-D",
+                    "-f",
+                    assetHelper.lighttpdConfFile.absolutePath
+                )
             )
             pbLighttpd.environment()["LD_LIBRARY_PATH"] = assetHelper.nativeLibDir.absolutePath
             pbLighttpd.redirectErrorStream(true)
@@ -156,15 +160,15 @@ class ProcessManager(private val assetHelper: AssetManagerHelper) {
             val ldLinux = assetHelper.getLdLinuxBinary()
             val command = if (ldLinux != null && ldLinux.exists()) {
                 requireExecutable(ldLinux, "ld-linux")
-                listOf(
-                    ldLinux.absolutePath,
+                assetHelper.execCommand(
+                    ldLinux,
                     "--library-path",
                     ldLinux.parentFile.absolutePath,
                     boxBin.absolutePath,
                     "./samp03svr"
                 )
             } else {
-                listOf(boxBin.absolutePath, "./samp03svr")
+                assetHelper.execCommand(boxBin, "./samp03svr")
             }
 
             emitLog("[Server] Menjalankan: ${command.joinToString(" ")}")
