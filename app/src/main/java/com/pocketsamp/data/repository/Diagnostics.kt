@@ -204,6 +204,7 @@ object Diagnostics {
             // langsung di dalam folder, bukan lib/i386-linux-gnu).
             "BOX86_LD_LIBRARY_PATH" to "${sysroot}:./plugins:.",
             "BOX86_PATH" to "${sysroot}:.",
+            "BOX86_DYNAREC" to "0", // v1.0.9: samakan dengan server (interpreter)
             "BOX86_LOG" to "1"
         )
         val sampCmd = if (bionic) {
