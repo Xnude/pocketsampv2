@@ -66,10 +66,34 @@ class MainActivity : ComponentActivity() {
                 } catch (_: Exception) {}
                 val path = resolveRealPath(it)
                 if (path != null) {
+                    // Simpan pilihan folder supaya tidak balik ke lokasi lama (mis. USB)
+                    // setiap kali aplikasi dibuka ulang.
+                    saveServerDirectory(path)
                     viewModel.setServerDirectory(path)
                 }
             }
         }
+
+    // Folder server disimpan permanen (SharedPreferences) + default ke memori
+    // internal supaya tidak nyangkut di lokasi USB/OTG (/storage/msd/...).
+    private fun serverDirPrefs() =
+        getSharedPreferences("pocketsamp_prefs", Context.MODE_PRIVATE)
+
+    private fun saveServerDirectory(path: String) {
+        serverDirPrefs().edit().putString(KEY_SERVER_DIR, path).apply()
+    }
+
+    private fun loadSavedServerDirectory(): String? =
+        serverDirPrefs().getString(KEY_SERVER_DIR, null)
+
+    private fun defaultServerDirectory(): String {
+        val dir = File(Environment.getExternalStorageDirectory(), "PocketSAMP/server")
+        return dir.absolutePath
+    }
+
+    companion object {
+        private const val KEY_SERVER_DIR = "server_directory"
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -78,6 +102,15 @@ class MainActivity : ComponentActivity() {
         checkAndRequestStoragePermission()
         startAndBindService()
         viewModel.startHardwareMonitoring(this)
+
+        // Pulihkan folder server yang terakhir dipilih; kalau belum pernah
+        // dipilih, pakai default memori internal (bukan USB/OTG).
+        val savedDir = loadSavedServerDirectory()
+        if (savedDir != null) {
+            viewModel.setServerDirectory(savedDir)
+        } else {
+            viewModel.setServerDirectory(defaultServerDirectory())
+        }
 
         setContent {
             PocketSAMPTheme {
