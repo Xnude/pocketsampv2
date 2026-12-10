@@ -384,13 +384,26 @@ class AssetManagerHelper(private val context: Context) {
         onLog: (String) -> Unit = {},
         onProgress: (InstallProgress) -> Unit = {}
     ) {
-        val marker = File(filesDir, ".installed_v3")
+        // Marker berisi versionCode app: tiap update APK memaksa ekstrak ulang
+        // supaya aset (mis. box86) selalu yang terbaru. Dulu marker statis
+        // ".installed_v3" bikin update APK tidak me-refresh box86 yang sudah
+        // ada (v1.0.8 sempat jalan dengan box86 glibc lama gara-gara ini).
+        val versionCode = try {
+            @Suppress("DEPRECATION")
+            context.packageManager.getPackageInfo(context.packageName, 0).versionCode
+        } catch (_: Exception) {
+            0
+        }
+        val marker = File(filesDir, ".installed_v$versionCode")
         val mariadbdBin = File(nativeBinDir, "mariadbd")
         val boxBin = getBoxBinary()
 
         if (marker.exists() && mariadbdBin.exists() && boxBin.exists()) {
             return
         }
+        // Hapus marker versi lama supaya tidak menumpuk.
+        filesDir.listFiles { f -> f.name.startsWith(".installed_v") && f != marker }
+            ?.forEach { it.delete() }
 
         ensureDirectories()
         val assetManager = context.assets
@@ -493,7 +506,7 @@ class AssetManagerHelper(private val context: Context) {
             "[Instalasi] ${boxBin.name}: ada=${boxBin.exists()} " +
                 "bisa-dieksekusi=$okBox mode=${fileModeOctal(boxBin)}"
         )
-        marker.writeText("installed_v3")
+        marker.writeText("installed_v$versionCode")
         onProgress(InstallProgress(isInstalling = false, currentStep = totalSteps, totalSteps = totalSteps, stepLabel = "Instalasi selesai.", fraction = 1f))
         onLog("Ekstraksi aset selesai.")
     }
